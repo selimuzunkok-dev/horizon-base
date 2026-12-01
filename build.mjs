@@ -10,7 +10,8 @@ const missing = ORDER.filter(f => !fs.existsSync(path.join(dir, 'src', f)));
 if (missing.length) console.warn('UYARI: eksik kaynak atlandı:', missing.join(', '));
 const css = rd('stil.css'), body = rd('govde.html');
 const js = ORDER.filter(f => !missing.includes(f)).map(f => `/* ── ${f} ── */\n` + rd(f).replace(/^'use strict';\s*/, '')).join('\n');
-const FONTS = '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap">';
+const FONT_URL = 'https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap';
+const FONTS = `<link rel="preconnect" href="https://fonts.googleapis.com">\n<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>\n<link rel="preload" as="style" href="${FONT_URL}" onload="this.onload=null;this.rel='stylesheet'">\n<noscript><link rel="stylesheet" href="${FONT_URL}"></noscript>`;
 const lib = fs.readFileSync(path.join(dir, 'vendor', 'three.min.js'), 'utf8').replace(/<\/script/gi, '<\\/script');
 const THREE = `<script>
 ${lib}

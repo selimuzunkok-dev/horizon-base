@@ -590,7 +590,10 @@ function enterGame(s, fresh, opts) {
   UI.chapT = fresh ? null : (s.fx && s.fx.chapterT != null ? s.fx.chapterT : null);
   $('app').dataset.world = s.world; $('app').dataset.level = s.level;
   showScreen('game');
-  try { S3.load(s); S3.resize(); } catch (e) { console.error(e); }
+  try {
+    if (S3.load(s) === false) { UI.gl = false; showScreen('title'); renderTitle(); modalNoGl(); return; }
+    S3.resize();
+  } catch (e) { console.error(e); }
   const h = hubPos();
   if (!s.pl || !isFinite(s.pl.x)) s.pl = { x: h.x, z: h.z + 14, yaw: 0, o2: 1 };
   if (s.pl.o2 == null) s.pl.o2 = 1;

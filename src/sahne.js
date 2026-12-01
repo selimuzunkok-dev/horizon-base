@@ -57,24 +57,35 @@ const S3 = (() => {
   function vn3(x, y, z, s) {
     const ix = Math.floor(x), iy = Math.floor(y), iz = Math.floor(z), fx = x - ix, fy = y - iy, fz = z - iz;
     const u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy), w = fz * fz * (3 - 2 * fz);
-    const H = (a, b, c) => hsh(a * 7 + c * 131, b, s + c * 19);
-    const l = (a, b, t) => a + (b - a) * t;
-    return l(l(l(H(ix, iy, iz), H(ix + 1, iy, iz), u), l(H(ix, iy + 1, iz), H(ix + 1, iy + 1, iz), u), v),
-             l(l(H(ix, iy, iz + 1), H(ix + 1, iy, iz + 1), u), l(H(ix, iy + 1, iz + 1), H(ix + 1, iy + 1, iz + 1), u), v), w);
+    const ix7 = ix * 7, ix17 = ix7 + 7, z0 = iz * 131, z1 = z0 + 131, s0 = s + iz * 19, s1 = s0 + 19;
+    const a00 = hsh(ix7 + z0, iy, s0), a10 = hsh(ix17 + z0, iy, s0);
+    const a01 = hsh(ix7 + z0, iy + 1, s0), a11 = hsh(ix17 + z0, iy + 1, s0);
+    const b00 = hsh(ix7 + z1, iy, s1), b10 = hsh(ix17 + z1, iy, s1);
+    const b01 = hsh(ix7 + z1, iy + 1, s1), b11 = hsh(ix17 + z1, iy + 1, s1);
+    const c0 = a00 + (a10 - a00) * u, c1 = a01 + (a11 - a01) * u;
+    const d0 = b00 + (b10 - b00) * u, d1 = b01 + (b11 - b01) * u;
+    const e0 = c0 + (c1 - c0) * v, e1 = d0 + (d1 - d0) * v;
+    return e0 + (e1 - e0) * w;
   }
   function prng(a) {
     return () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   }
   function craterF(x, z, cell, rmin, rmax, s) {
-    const cx = Math.floor(x / cell), cz = Math.floor(z / cell); let h = 0;
-    for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
-      const a = cx + i, b = cz + j;
-      if (hsh(a, b, s) > 0.62) continue;
-      const px = (a + 0.2 + 0.6 * hsh(a, b, s + 1)) * cell, pz = (b + 0.2 + 0.6 * hsh(a, b, s + 2)) * cell;
-      const rad = rmin + (rmax - rmin) * Math.pow(hsh(a, b, s + 3), 2);
-      const q = Math.hypot(x - px, z - pz) / rad;
-      if (q < 1) h -= rad * 0.22 * (1 - q * q);
-      if (q < 1.9) h += rad * 0.07 * Math.exp(-(((q - 1) / 0.28) ** 2));
+    const cx = Math.floor(x / cell), cz = Math.floor(z / cell), span = rmax - rmin; let h = 0;
+    for (let j = -1; j <= 1; j++) {
+      const b = cz + j;
+      for (let i = -1; i <= 1; i++) {
+        const a = cx + i;
+        if (hsh(a, b, s) > 0.62) continue;
+        const px = (a + 0.2 + 0.6 * hsh(a, b, s + 1)) * cell, pz = (b + 0.2 + 0.6 * hsh(a, b, s + 2)) * cell;
+        const rv = hsh(a, b, s + 3), rad = rmin + span * rv * rv;
+        const dx = x - px, dz = z - pz, d2 = dx * dx + dz * dz, lim = rad * 1.9;
+        if (d2 >= lim * lim) continue;
+        const q = Math.sqrt(d2) / rad;
+        if (q < 1) h -= rad * 0.22 * (1 - q * q);
+        const e = (q - 1) * 3.5714285714285716;
+        h += rad * 0.07 * Math.exp(-(e * e));
+      }
     }
     return h;
   }
@@ -219,67 +230,108 @@ const S3 = (() => {
   }
   function tileW(x, z, kind) {
     const tx = Math.floor(x / TS), tz = Math.floor(z / TS); let w = 0;
-    for (let j = tz - 1; j <= tz + 1; j++) for (let i = tx - 1; i <= tx + 1; i++) {
-      if (i < 0 || j < 0 || i >= MAPW || j >= MAPH || W.s.map.k[j * MAPW + i] !== kind) continue;
-      const d = Math.hypot(x - tc(i), z - tc(j)) + fbm(x / 3, z / 3, W.sd + 70, 2) * 1.6;
-      w = Math.max(w, 1 - smooth(2.6, 4.9, d));
+    for (let j = tz - 1; j <= tz + 1; j++) {
+      if (j < 0 || j >= MAPH) continue;
+      const cz = tc(j), dz = z - cz, dz2 = dz * dz;
+      for (let i = tx - 1; i <= tx + 1; i++) {
+        if (i < 0 || i >= MAPW || W.s.map.k[j * MAPW + i] !== kind) continue;
+        const dx = x - tc(i), d2 = dx * dx + dz2;
+        if (d2 >= 45) continue;
+        const d = Math.sqrt(d2) + fbm(x / 3, z / 3, W.sd + 70, 2) * 1.6;
+        w = Math.max(w, 1 - smooth(2.6, 4.9, d));
+      }
     }
     return w;
   }
+  const groundTexCache = {};
   function grainTex(mars) {
-    const N = 512;
-    return canvasTex(N, N, (g) => {
-      const img = g.createImageData(N, N), d = img.data;
-      const pn = (x, y, per, s) => {
-        const ix = Math.floor(x), iy = Math.floor(y), fx = x - ix, fy = y - iy, u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy);
-        const H = (a, b) => hsh(((a % per) + per) % per, ((b % per) + per) % per, s);
-        const a = H(ix, iy), b = H(ix + 1, iy), c = H(ix, iy + 1), e = H(ix + 1, iy + 1);
-        return a + (b - a) * u + (c - a) * v + (a - b - c + e) * u * v;
-      };
-      const rr = prng(mars ? 77 : 33);
-      for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-        let v = 0.74 + 0.2 * (pn(x / 64, y / 64, 8, 1) - 0.5) + 0.12 * (pn(x / 16, y / 16, 32, 2) - 0.5) + 0.06 * (pn(x / 6.4, y / 6.4, 80, 3) - 0.5);
-        if (mars) v += 0.06 * Math.sin((x + y * 0.35 + pn(x / 32, y / 32, 16, 4) * 36) / N * TAU * 12);
-        const o = (y * N + x) * 4, c = cl(v, 0, 1) * 255;
-        d[o] = d[o + 1] = d[o + 2] = c; d[o + 3] = 255;
+    const N = 512, c = document.createElement('canvas'); c.width = N; c.height = N;
+    const g = c.getContext('2d', { willReadFrequently: true });
+    const img = g.createImageData(N, N), d = img.data;
+    const pnPow = (x, y, mask, s) => {
+      const ix = x | 0, iy = y | 0, fx = x - ix, fy = y - iy, u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy);
+      const x0 = ix & mask, x1 = (ix + 1) & mask, y0 = iy & mask, y1 = (iy + 1) & mask;
+      const a = hsh(x0, y0, s), b = hsh(x1, y0, s), c0 = hsh(x0, y1, s), e = hsh(x1, y1, s);
+      return a + (b - a) * u + (c0 - a) * v + (a - b - c0 + e) * u * v;
+    };
+    const pnMod = (x, y, per, s) => {
+      const ix = x | 0, iy = y | 0, fx = x - ix, fy = y - iy, u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy);
+      const x0 = ix % per, x1 = x0 + 1 < per ? x0 + 1 : 0, y0 = iy % per, y1 = y0 + 1 < per ? y0 + 1 : 0;
+      const a = hsh(x0, y0, s), b = hsh(x1, y0, s), c0 = hsh(x0, y1, s), e = hsh(x1, y1, s);
+      return a + (b - a) * u + (c0 - a) * v + (a - b - c0 + e) * u * v;
+    };
+    const rr = prng(mars ? 77 : 33), inv64 = 1 / 64, inv16 = 1 / 16, inv64_10 = 1 / 6.4, inv32 = 1 / 32, tw = TAU * 12 / N;
+    for (let y = 0; y < N; y++) {
+      const y64 = y * inv64, y16 = y * inv16, y6 = y * inv64_10, y32 = y * inv32, row = y * N;
+      for (let x = 0; x < N; x++) {
+        let v = 0.74 + 0.2 * (pnPow(x * inv64, y64, 7, 1) - 0.5) + 0.12 * (pnPow(x * inv16, y16, 31, 2) - 0.5) + 0.06 * (pnMod(x * inv64_10, y6, 80, 3) - 0.5);
+        if (mars) v += 0.06 * Math.sin((x + y * 0.35 + pnPow(x * inv32, y32, 15, 4) * 36) * tw);
+        const o = (row + x) << 2, cv = (v < 0 ? 0 : v > 1 ? 1 : v) * 255;
+        d[o] = d[o + 1] = d[o + 2] = cv; d[o + 3] = 255;
       }
-      g.putImageData(img, 0, 0);
-      const pits = mars ? 10 : 34;
-      for (let i = 0; i < pits; i++) {
-        const x = rr() * N, y = rr() * N, r = 4 + Math.pow(rr(), 2.5) * (mars ? 12 : 26);
-        for (const ox of [-N, 0, N]) for (const oy of [-N, 0, N]) {
-          const gr = g.createRadialGradient(x + ox, y + oy, 0, x + ox, y + oy, r * 1.25);
-          gr.addColorStop(0, 'rgba(60,60,60,0.28)'); gr.addColorStop(0.7, 'rgba(80,80,80,0.18)'); gr.addColorStop(0.85, 'rgba(225,225,225,0.22)'); gr.addColorStop(1, 'rgba(225,225,225,0)');
-          g.beginPath(); g.arc(x + ox, y + oy, r * 1.25, 0, TAU); g.fillStyle = gr; g.fill();
-        }
+    }
+    g.putImageData(img, 0, 0);
+    const pits = mars ? 10 : 34;
+    for (let i = 0; i < pits; i++) {
+      const x = rr() * N, y = rr() * N, r = 4 + Math.pow(rr(), 2.5) * (mars ? 12 : 26);
+      for (const ox of [-N, 0, N]) for (const oy of [-N, 0, N]) {
+        const gr = g.createRadialGradient(x + ox, y + oy, 0, x + ox, y + oy, r * 1.25);
+        gr.addColorStop(0, 'rgba(60,60,60,0.28)'); gr.addColorStop(0.7, 'rgba(80,80,80,0.18)'); gr.addColorStop(0.85, 'rgba(225,225,225,0.22)'); gr.addColorStop(1, 'rgba(225,225,225,0)');
+        g.beginPath(); g.arc(x + ox, y + oy, r * 1.25, 0, TAU); g.fillStyle = gr; g.fill();
       }
-    }, true);
+    }
+    const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding;
+    return t;
   }
 
   function bumpTex(gt) {
-    const N = gt.image.width, px = gt.image.getContext('2d').getImageData(0, 0, N, N).data;
-    const R = 7, SG = 3, w = []; let ws = 0;
-    for (let k = -R; k <= R; k++) { const v = Math.exp(-k * k / (2 * SG * SG)); w.push(v); ws += v; }
+    const N = gt.image.width, mask = N - 1, px = gt.image.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, N, N).data;
+    const R = 7, SG = 3, w = new Float32Array(R * 2 + 1); let ws = 0;
+    for (let k = -R; k <= R; k++) { const v = Math.exp(-k * k / (2 * SG * SG)); w[k + R] = v; ws += v; }
     for (let k = 0; k < w.length; k++) w[k] /= ws;
     const a = new Float32Array(N * N), b = new Float32Array(N * N);
-    for (let i = 0; i < N * N; i++) a[i] = px[i * 4];
-    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { let s = 0; for (let k = -R; k <= R; k++) s += a[y * N + ((x + k + N) % N)] * w[k + R]; b[y * N + x] = s; }
-    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { let s = 0; for (let k = -R; k <= R; k++) s += b[((y + k + N) % N) * N + x] * w[k + R]; a[y * N + x] = s; }
+    for (let i = 0; i < N * N; i++) a[i] = px[i << 2];
+    for (let y = 0; y < N; y++) {
+      const row = y * N;
+      for (let x = 0; x < N; x++) {
+        let s = 0;
+        for (let k = -R; k <= R; k++) s += a[row + ((x + k) & mask)] * w[k + R];
+        b[row + x] = s;
+      }
+    }
+    const rOff = new Int32Array(R * 2 + 1);
+    for (let y = 0; y < N; y++) {
+      const row = y * N;
+      for (let k = -R; k <= R; k++) rOff[k + R] = ((y + k) & mask) * N;
+      for (let x = 0; x < N; x++) {
+        let s = 0;
+        for (let t = 0; t < 15; t++) s += b[rOff[t] + x] * w[t];
+        a[row + x] = s;
+      }
+    }
     const r = prng(91);
     return canvasTex(N, N, (g) => {
       const img = g.createImageData(N, N), d = img.data;
-      for (let i = 0; i < N * N; i++) { const v = cl(Math.round(a[i] + (r() + r() - 1)), 0, 255); d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = v; d[i * 4 + 3] = 255; }
+      for (let i = 0; i < N * N; i++) { const v = cl(Math.round(a[i] + (r() + r() - 1)), 0, 255), o = i << 2; d[o] = d[o + 1] = d[o + 2] = v; d[o + 3] = 255; }
       g.putImageData(img, 0, 0);
     });
   }
   function buildTerrain() {
     const xs = axis(-24, MW + 24, 1, 46, 1, 1.155), zs = axis(-24, MH + 24, 1, 46, 1, 1.155);
     const nx = xs.length, nz = zs.length, n = nx * nz;
-    const pos = new Float32Array(n * 3), uv = new Float32Array(n * 2), col = new Float32Array(n * 3);
-    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
-      const k = j * nx + i, x = xs[i], z = zs[j];
-      pos[k * 3] = x; pos[k * 3 + 1] = hAt(x, z); pos[k * 3 + 2] = z;
-      uv[k * 2] = x / 6; uv[k * 2 + 1] = z / 6;
+    const pos = new Float32Array(n * 3), uv = new Float32Array(n * 2), col = new Float32Array(n * 3), thCache = new Float32Array(n);
+    const sd = W.sd;
+    for (let j = 0; j < nz; j++) {
+      const z = zs[j], dz = z < 0 ? -z : z > MH ? z - MH : 0, row = j * nx;
+      for (let i = 0; i < nx; i++) {
+        const k = row + i, x = xs[i], dx = x < 0 ? -x : x > MW ? x - MW : 0, d = dx || dz ? Math.hypot(dx, dz) : 0;
+        let h = 0;
+        if (d < 60) h = (fbm(x / 38, z / 38, sd, 3) * 0.32 + fbm(x / 7, z / 7, sd + 5, 2) * 0.07) * (1 - smooth(8, 60, d));
+        if (dx < 10 && dz < 10) { const th = tileH(x, z); thCache[k] = th; h += th; }
+        if (d > 0) h += W.moon ? farMoon(x, z, d) : farMars(x, z, d);
+        pos[k * 3] = x; pos[k * 3 + 1] = h; pos[k * 3 + 2] = z;
+        uv[k * 2] = x / 6; uv[k * 2 + 1] = z / 6;
+      }
     }
     const idx = new Uint32Array((nx - 1) * (nz - 1) * 6); let q = 0;
     for (let j = 0; j < nz - 1; j++) for (let i = 0; i < nx - 1; i++) {
@@ -291,7 +343,7 @@ const S3 = (() => {
     geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     geo.setIndex(new THREE.BufferAttribute(idx, 1));
     geo.computeVertexNormals();
-    const nr = geo.attributes.normal.array, sd = W.sd, K = 1.28;
+    const nr = geo.attributes.normal.array, K = 1.28;
     const tmp = new THREE.Color();
     for (let k = 0; k < n; k++) {
       const x = pos[k * 3], h = pos[k * 3 + 1], z = pos[k * 3 + 2], ny = nr[k * 3 + 1];
@@ -314,16 +366,20 @@ const S3 = (() => {
         const wi = tileW(x, z, 'i'), wo = tileW(x, z, 'm');
         if (wi > 0) tmp.lerp(C.ice, wi * 0.9);
         if (wo > 0) tmp.lerp(C.ore, wo * 0.85);
-        const th = tileH(x, z);
+        const th = thCache[k];
         if (th < -0.3) tmp.multiplyScalar(lerp(1, W.moon ? 0.55 : 0.7, smooth(0.3, 3.5, -th)));
       }
       col[k * 3] = tmp.r; col[k * 3 + 1] = tmp.g; col[k * 3 + 2] = tmp.b;
     }
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    const gt = grainTex(!W.moon);
-
-    const bt = bumpTex(gt);
-    for (const t of [gt, bt]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = Math.min(8, R.capabilities.getMaxAnisotropy()); }
+    const gk = W.moon ? 'ay' : 'mars';
+    let pair = groundTexCache[gk];
+    if (!pair) {
+      const gt = grainTex(!W.moon), bt = bumpTex(gt);
+      for (const t of [gt, bt]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = Math.min(8, R.capabilities.getMaxAnisotropy()); }
+      pair = groundTexCache[gk] = { gt, bt };
+    }
+    const { gt, bt } = pair;
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, map: gt, bumpMap: bt, bumpScale: W.moon ? 0.55 : 0.45, roughness: 0.97, metalness: 0 });
 
     W.fogU = { uSeen: { value: null }, uFogK: { value: 0 }, uPlanK: { value: 0 }, uHover: { value: new THREE.Vector4(-1, -1, -1, -1) }, uHoverCol: { value: new THREE.Color(0x49e08a) },
@@ -361,10 +417,9 @@ const S3 = (() => {
         }
         #include <tonemapping_fragment>`);
     };
-    own(bt);
     const m = new THREE.Mesh(geo, mat);
     m.receiveShadow = true; m.castShadow = false;
-    own(geo, mat, gt);
+    own(geo, mat);
     return m;
   }
 
@@ -2456,17 +2511,17 @@ const S3 = (() => {
   }
 
 
-  function init(cv) {
-    if (ok) return true;
-    canvas = cv;
-    if (typeof THREE === 'undefined') return false;
+  function ensureGl() {
+    if (R) return true;
+    if (!canvas || typeof THREE === 'undefined') { ok = false; return false; }
     try {
       R = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-    } catch (e) { console.warn('WebGL yok', e); return false; }
-    if (!R.getContext()) return false;
+    } catch (e) { console.warn('WebGL yok', e); ok = false; return false; }
+    if (!R.getContext()) { R = null; ok = false; return false; }
+    R.debug.checkShaderErrors = false;
     R.outputEncoding = THREE.sRGBEncoding;
     R.toneMapping = THREE.ACESFilmicToneMapping;
-    R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap;
+    R.shadowMap.enabled = qual === 'high'; R.shadowMap.type = THREE.PCFSoftShadowMap;
     R.localClippingEnabled = true;
     R.setClearColor(0x000000, 1);
     scene = new THREE.Scene();
@@ -2500,8 +2555,16 @@ const S3 = (() => {
     resize();
     return true;
   }
+  function init(cv, eager) {
+    if (R) return true;
+    canvas = cv;
+    if (typeof THREE === 'undefined' || typeof WebGLRenderingContext === 'undefined') return false;
+    if (eager) return ensureGl();
+    ok = true;
+    return true;
+  }
   function load(s) {
-    if (!ok) return;
+    if (!ok || !ensureGl()) return false;
     unload();
     W = { s, world: s.world, moon: s.world === 'ay', sd: (s.seed | 0) ^ 0x5bd1e995, sdRaw: s.seed, own: [], group: new THREE.Group(), bgroup: new THREE.Group(),
       bmap: new Map(), seraOn: [], deps: [], relics: [], obst: [], crew: [], pulses: [], ship: null, cable: null, netKey: '',
@@ -2548,6 +2611,7 @@ const S3 = (() => {
     if (SHOW.on) { SHOW.on = false; SHOW.target = null; cam.clearViewOffset(); showLights(false); emit('showcase', null); }
     if (mode === 'plan') { mode = PL.prev === 'drone' ? 'drone' : 'walk'; emit('mode', mode); }
     applyQuality();
+    return true;
   }
   function unload() {
     if (!W) return;
@@ -2564,7 +2628,7 @@ const S3 = (() => {
     if (SHOW.on) { SHOW.on = false; SHOW.target = null; cam.clearViewOffset(); showLights(false); if (SHOW.inPrev) setInput(true); emit('showcase', null); }
   }
   function resize() {
-    if (!ok) return;
+    if (!ok || !R) return;
     const w = Math.max(1, canvas.clientWidth || canvas.width), h = Math.max(1, canvas.clientHeight || canvas.height);
     cw = w; ch = h;
     R.setPixelRatio(qual === 'high' ? Math.min(window.devicePixelRatio || 1, 1.5) : 1);
@@ -2573,7 +2637,7 @@ const S3 = (() => {
     pScale = R.getDrawingBufferSize(new THREE.Vector2()).y / (2 * Math.tan(cam.fov * D2R / 2));
   }
   function applyQuality() {
-    if (!ok) return;
+    if (!ok || !R) return;
     const hi = qual === 'high';
     if (R.shadowMap.enabled !== hi) {
       R.shadowMap.enabled = hi;
@@ -2679,7 +2743,7 @@ const S3 = (() => {
   }
 
   function exitLock() { if (ms.locked && document.exitPointerLock) { ms.selfExit = true; document.exitPointerLock(); } }
-  function startBlend(dur) { if (!ok) return; blend.t = 0; blend.dur = dur || 0.5; blend.p0 = cam.position.clone(); blend.q0 = cam.quaternion.clone(); blend.f0 = cam.fov; }
+  function startBlend(dur) { if (!ok || !R) return; blend.t = 0; blend.dur = dur || 0.5; blend.p0 = cam.position.clone(); blend.q0 = cam.quaternion.clone(); blend.f0 = cam.fov; }
   function camBlend(dt) {
     const fT = IN.on ? IN.fov : SC.on ? 50 : SHOW.on ? SHOW_FOV : mode === 'plan' ? PLAN_FOV : WALK_FOV;
     let f = fT;
@@ -3161,7 +3225,7 @@ const S3 = (() => {
     }
   }
   function project(x, y, z) {
-    if (!ok) return { sx: 0, sy: 0, behind: true, dist: 0 };
+    if (!ok || !R) return { sx: 0, sy: 0, behind: true, dist: 0 };
     const v = new THREE.Vector3(x, y, z), dist = v.distanceTo(cam.position);
     const cs = v.clone().applyMatrix4(cam.matrixWorldInverse), behind = cs.z > 0;
     v.project(cam);
@@ -3272,7 +3336,7 @@ const S3 = (() => {
     return qual;
   }
   function stats() {
-    return ok ? { calls: R.info.render.calls, tris: R.info.render.triangles, geo: R.info.memory.geometries, tex: R.info.memory.textures, progs: (R.info.programs || []).length } : null;
+    return ok && R ? { calls: R.info.render.calls, tris: R.info.render.triangles, geo: R.info.memory.geometries, tex: R.info.memory.textures, progs: (R.info.programs || []).length } : null;
   }
 
   return {
